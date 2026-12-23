@@ -12,18 +12,18 @@ const PORT = 3000;
 
 let PS_TOOLS_KNOWLEDGE = '';
 let PS_SKILLS = '';
+let PS_WORKFLOW = '';
 try {
   PS_TOOLS_KNOWLEDGE = fs.readFileSync(path.join(__dirname, 'ps-tools-knowledge.md'), 'utf8');
-} catch (e) {
-  PS_TOOLS_KNOWLEDGE = 'Use Photoshop DOM and batchPlay for non-destructive editing.';
-}
+} catch (e) {}
 try {
   PS_SKILLS = fs.readFileSync(path.join(__dirname, 'ps-skills.md'), 'utf8');
-} catch (e) {
-  PS_SKILLS = '';
-}
+} catch (e) {}
+try {
+  PS_WORKFLOW = fs.readFileSync(path.join(__dirname, 'ps-workflow-skills.md'), 'utf8');
+} catch (e) {}
 
-const FULL_SYSTEM_KNOWLEDGE = `${PS_SKILLS}\n\n---\n\n${PS_TOOLS_KNOWLEDGE}`;
+const FULL_SYSTEM_KNOWLEDGE = `${PS_SKILLS}\n\n---\n\n${PS_WORKFLOW}\n\n---\n\n${PS_TOOLS_KNOWLEDGE}`;
 
 async function callLLM(provider, apiKey, model, systemPrompt, userMessage, imageBase64 = null) {
   const messages = [
@@ -101,8 +101,8 @@ app.post('/plan', async (req, res) => {
     } catch (e) {}
   }
 
-  const systemPrompt = `${FULL_SYSTEM_KNOWLEDGE}\n\nYou are an expert Photoshop operator. Output ONLY valid JSON with a "steps" array. Prefer non-destructive operations. Follow the skills and shortcuts knowledge above.`;
-  const userMessage = `Task: ${prompt}\n\nMaterials:\n${materials.map(m => `- ${m.name} (${m.path})`).join('\n') || 'None'}\n\nGenerate steps.`;
+  const systemPrompt = `${FULL_SYSTEM_KNOWLEDGE}\n\nYou are an expert Photoshop operator. Output ONLY valid JSON with a "steps" array. Follow the full workflow and artboard skills. Prefer non-destructive operations.`;
+  const userMessage = `Task: ${prompt}\n\nMaterials:\n${materials.map(m => `- ${m.name} (${m.path})`).join('\n') || 'None'}\n\nGenerate complete steps from start to finish. Use artboards if multiple sizes or pages are needed.`;
 
   try {
     const llmText = await callLLM(provider, apiKey, model, systemPrompt, userMessage);
@@ -115,7 +115,7 @@ app.post('/plan', async (req, res) => {
       error: err.message,
       materialsFound: materials.length,
       steps: [
-        { action: 'importImage', path: materials[0]?.path || '', name: 'Base' },
+        { action: 'createDocument', name: 'Project', width: 1080, height: 1350, resolution: 72 },
         { action: 'addText', content: 'AI', position: { x: 80, y: 60 }, fontSize: 40 }
       ]
     });
@@ -125,7 +125,7 @@ app.post('/plan', async (req, res) => {
 app.post('/review', async (req, res) => {
   const { prompt, imageBase64, currentLayers = [], provider = 'ollama', apiKey = '', model = '' } = req.body;
 
-  const systemPrompt = `${FULL_SYSTEM_KNOWLEDGE}\n\nYou are reviewing a Photoshop result against the original task. Use the skills knowledge to judge quality of layout, text, paths, and adjustments. If not good enough, output correction steps. Always reply with valid JSON.`;
+  const systemPrompt = `${FULL_SYSTEM_KNOWLEDGE}\n\nYou are reviewing a Photoshop result. Check layout, text, artboards, and overall workflow completeness. If not good enough, output correction steps. Always reply with valid JSON.`;
 
   const userMessage = `Original task: ${prompt}\n\nCurrent layers: ${JSON.stringify(currentLayers)}\n\nIs the result good enough? Reply with:\n{\n  "ok": true/false,\n  "reason": "short explanation",\n  "steps": [ ... correction steps if not ok ... ]\n}`;
 
@@ -141,5 +141,5 @@ app.post('/review', async (req, res) => {
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Bridge server running at http://127.0.0.1:${PORT}`);
-  console.log('PS Skills + Tools Knowledge loaded for AI');
+  console.log('PS Skills + Workflow + Tools Knowledge loaded');
 });
