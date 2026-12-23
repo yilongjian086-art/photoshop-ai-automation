@@ -64,7 +64,6 @@ document.getElementById("runBtn").addEventListener("click", async () => {
 
     await executePlan(plan);
 
-    // Self-review loop (max 2 rounds)
     for (let round = 0; round < 2 && isRunning; round++) {
       setStatus(`正在检查结果 (第${round + 1}轮)...`);
       log(`开始自检第 ${round + 1} 轮`);
@@ -237,6 +236,79 @@ async function placeImage(filePath, layerName) {
   }
 }
 
+function applyTextStyle(textItem, step) {
+  if (!textItem) return;
+  if (step.content !== undefined) textItem.contents = step.content;
+  if (step.fontSize) textItem.fontSize = step.fontSize;
+  if (step.font) textItem.font = step.font;
+  if (step.tracking !== undefined) textItem.tracking = step.tracking;
+  if (step.leading !== undefined) textItem.leading = step.leading;
+  if (step.alignment) {
+    const map = { left: constants.Justification.LEFT, center: constants.Justification.CENTER, right: constants.Justification.RIGHT };
+    textItem.justification = map[step.alignment] || constants.Justification.LEFT;
+  }
+  if (step.position) {
+    textItem.position = [step.position.x || 0, step.position.y || 0];
+  }
+  if (step.color) {
+    const c = new app.SolidColor();
+    c.rgb.red = step.color.red ?? 0;
+    c.rgb.green = step.color.green ?? 0;
+    c.rgb.blue = step.color.blue ?? 0;
+    textItem.color = c;
+  }
+}
+
+async function createPath(step) {
+  if (!step.points || step.points.length < 2) return;
+  const pathPoints = step.points.map(p => ({
+    anchor: [p.x, p.y],
+    leftDirection: p.leftDirection || [p.x, p.y],
+    rightDirection: p.rightDirection || [p.x, p.y],
+    kind: "corner"
+  }));
+
+  await action.batchPlay([
+    {
+      _obj: "set",
+      _target: [{ _ref: "path", _property: "workPath" }],
+      to: {
+        _obj: "pathClass",
+        pathComponents: [
+          {
+            _obj: "pathComponent",
+            shapeOperation: { _enum: "shapeOperation", _value: "add" },
+            subpathListKey: [
+              {
+                _obj: "subpathsList",
+                closedSubpath: step.closed !== false,
+                points: pathPoints.map(pt => ({
+                  _obj: "pathPoint",
+                  anchor: { _obj: "point", horizontal: pt.anchor[0], vertical: pt.anchor[1] },
+                  leftDirection: { _obj: "point", horizontal: pt.leftDirection[0], vertical: pt.leftDirection[1] },
+                  rightDirection: { _obj: "point", horizontal: pt.rightDirection[0], vertical: pt.rightDirection[1] },
+                  pointType: { _enum: "pointType", _value: "smooth" }
+                }))
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ], {});
+
+  if (step.name) {
+    await action.batchPlay([
+      {
+        _obj: "duplicate",
+        _target: [{ _ref: "path", _property: "workPath" }],
+        name: step.name
+      }
+    ], {});
+  }
+  log(`已创建路径: ${step.name || "Work Path"}`);
+}
+
 async function executeStep(step, doc) {
   const findLayer = (name) => doc.layers.find(l => l.name === name);
 
@@ -298,15 +370,44 @@ async function executeStep(step, doc) {
         name: (step.content || "Text").slice(0, 20),
         kind: constants.LayerKind.TEXT
       });
-      if (textLayer.textItem) {
-        textLayer.textItem.contents = step.content || "Text";
-        textLayer.textItem.fontSize = step.fontSize || 24;
-        if (step.position) {
-          textLayer.textItem.position = [step.position.x || 0, step.position.y || 0];
-        }
+      applyTextStyle(textLayer.textItem, step);
+      log(`已添加文字: ${step.content}`);
+      break;
+    }
+
+    case "setTextStyle": {
+      const layer = findLayer(step.name);
+      if (layer && layer.textItem) {
+        applyTextStyle(layer.textItem, step);
+        log(`已更新文字样式: ${step.name}`);
       }
       break;
     }
+
+    case "createPath":
+      await createPath(step);
+      break;
+
+    case "pathToSelection":
+      await action.batchPlay([
+        {
+          _obj: "set",
+          _target: [{ _ref: "channel", _property: "selection" }],
+          to: { _ref: "path", _enum: "ordinal", _value: "targetEnum" }
+        }
+      ], {});
+      log("路径已转为选区");
+      break;
+
+    case "strokePath":
+      await action.batchPlay([
+        {
+          _obj: "stroke",
+          _target: [{ _ref: "path", _enum: "ordinal", _value: "targetEnum" }]
+        }
+      ], {});
+      log("已描边路径");
+      break;
 
     case "batchPlay":
       if (step.descriptor) await action.batchPlay([step.descriptor], {});
