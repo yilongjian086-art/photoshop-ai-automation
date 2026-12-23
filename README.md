@@ -18,24 +18,31 @@ Photoshop (UXP Plugin)  ←→  Local Bridge Server (Node.js)
 - **Bridge Server**：扫描素材/参考图文件夹、调用 LLM 生成操作序列、管理文件路径
 - AI 输出的是一系列 Photoshop 操作指令（JSON），而不是新生成的图片
 
-## 安装方式（终端用户无需 Developer Tool）
+## 安装方式
 
-插件打包为 `.ccx` 文件后，用户双击即可通过 Creative Cloud Desktop 直接安装，无需开启开发者模式或 UXP Developer Tool。
+### 终端用户（推荐）
+- 双击 `.ccx` 文件（通过 Creative Cloud Desktop 安装）
+- 或使用自动安装程序（`.exe`）：见 `installer/` 目录和 `docs/installer.md`
 
-开发阶段仍可使用 UDT 加载源码调试；发布时提供 `.ccx`。
+### 开发阶段
+用 UXP Developer Tool 加载 `plugin/manifest.json` 调试。
+
+## 安装诊断与修复
+
+如果安装失败或插件未在 Photoshop 中显示，运行 `installer/Diagnose-And-Repair.ps1` 可检测常见原因并给出修复建议。
 
 ## 核心流程
 
 1. 用户在面板输入任务描述，并指定素材文件夹 / 参考图路径
 2. Server 扫描文件夹，可选地让 LLM 理解图片内容
-3. LLM 根据任务 + 可用素材，生成一个操作序列（例如：导入某文件为图层、移动到指定位置、创建选区、应用蒙版、调整色彩、添加文字图层等）
+3. LLM 根据任务 + 可用素材，生成一个操作序列
 4. 插件按序列调用 Photoshop UXP API 执行每一步
 5. 用户可以随时中断、回滚或人工精修
 
 ## 功能特点
 
 - **纯操作式修图**：AI 只发出 Photoshop 原生操作，不生成新像素
-- **参考图 + 素材文件夹**：AI 可以“看到”参考图和素材（通过文件名、可选视觉理解）后决定如何使用它们
+- **参考图 + 素材文件夹**：AI 可以“看到”参考图和素材后决定如何使用它们
 - **全流程自动化**：从任务描述到完成排版/修图，可一键执行
 - **可人工干预**：每步操作都可回滚，用户可随时接手
 
