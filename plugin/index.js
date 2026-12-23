@@ -1,8 +1,11 @@
 const { entrypoints } = require("uxp");
 const photoshop = require("photoshop");
 const { app, action, constants, core } = photoshop;
+const fs = require("uxp").storage.localFileSystem;
 
 const SERVER = "http://127.0.0.1:3000";
+let isRunning = false;
+let abortController = null;
 
 entrypoints.setup({
   panels: {
@@ -12,62 +15,136 @@ entrypoints.setup({
   }
 });
 
-document.getElementById("runBtn").addEventListener("click", async () => {
-  const prompt = document.getElementById("prompt").value;
-  const materialPath = document.getElementById("materialPath").value;
-  const status = document.getElementById("status");
-
-  status.textContent = "正在规划中...";
-
-  try {
-    const res = await fetch(`${SERVER}/plan`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, materialPath })
-    });
-    const plan = await res.json();
-
-    status.textContent = "正在执行操作...";
-    await executePlan(plan);
-
-    status.textContent = "完成！";
-  } catch (e) {
-    status.textContent = "错误: " + e.message;
-    console.error(e);
+// Folder browsers
+document.getElementById("browseMaterialBtn").addEventListener("click", async () => {
+  const folder = await fs.getFolder();
+  if (folder) {
+    document.getElementById("materialPath").value = folder.nativePath || folder.name;
+    log(`素材文件夹: ${folder.name}`);
   }
 });
 
+document.getElementById("browseRefBtn").addEventListener("click", async () => {
+  const folder = await fs.getFolder();
+  if (folder) {
+    document.getElementById("referencePath").value = folder.nativePath || folder.name;
+    log(`参考图文件夹: ${folder.name}`);
+  }
+});
+
+document.getElementById("runBtn").addEventListener("click", async () => {
+  if (isRunning) return;
+  const prompt = document.getElementById("prompt").value.trim();
+  if (!prompt) {
+    setStatus("请先输入任务描述", "warn");
+    return;
+  }
+
+  isRunning = true;
+  document.getElementById("runBtn").disabled = true;
+  document.getElementById("stopBtn").disabled = false;
+  setProgress(10);
+  setStatus("正在规划...");
+  log("开始规划");
+
+  try {
+    const materialPath = document.getElementById("materialPath").value;
+    const referencePath = document.getElementById("referencePath").value;
+
+    const res = await fetch(`${SERVER}/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, materialPath, referencePath })
+    });
+    const plan = await res.json();
+
+    setProgress(40);
+    setStatus("正在执行操作...");
+    log(`收到计划，共 ${plan.steps?.length || 0} 步`);
+
+    await executePlan(plan);
+
+    setProgress(100);
+    setStatus("完成", "success");
+    log("执行完成");
+  } catch (e) {
+    setStatus("错误: " + e.message, "error");
+    log("错误: " + e.message);
+  } finally {
+    isRunning = false;
+    document.getElementById("runBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+  }
+});
+
+document.getElementById("stopBtn").addEventListener("click", () => {
+  isRunning = false;
+  setStatus("已停止", "warn");
+  log("用户停止");
+});
+
+document.getElementById("clearLogBtn").addEventListener("click", () => {
+  document.getElementById("log").innerHTML = "";
+});
+
+function setStatus(text, type = "") {
+  const el = document.getElementById("status");
+  el.textContent = text;
+  el.className = "status-box " + type;
+}
+
+function setProgress(percent) {
+  document.getElementById("progressFill").style.width = percent + "%";
+}
+
+function log(msg) {
+  const logEl = document.getElementById("log");
+  const line = document.createElement("div");
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
 async function executePlan(plan) {
   if (!plan.steps || !Array.isArray(plan.steps)) {
-    console.log("No steps in plan", plan);
+    log("无有效步骤");
     return;
   }
 
   await core.executeAsModal(async () => {
-    const doc = app.activeDocument;
+    let doc = app.activeDocument;
     if (!doc) {
       await app.documents.add({ width: 1080, height: 1350, resolution: 72 });
+      doc = app.activeDocument;
+      log("已创建新文档");
     }
 
-    for (const step of plan.steps) {
+    const total = plan.steps.length;
+    for (let i = 0; i < total; i++) {
+      if (!isRunning) break;
+      const step = plan.steps[i];
+      log(`执行: ${step.action}`);
       try {
         await executeStep(step, doc);
       } catch (err) {
-        console.error("Step failed:", step, err);
+        log(`步骤失败: ${step.action} - ${err.message}`);
       }
+      setProgress(40 + Math.round((i + 1) / total * 50));
     }
   }, { commandName: "AI Automation" });
 }
 
 async function executeStep(step, doc) {
   const layers = doc.layers;
-  const findLayer = (name) => layers.find(l => l.name === name);
+  const findLayer = (name) => {
+    const found = layers.find(l => l.name === name);
+    return found;
+  };
 
   switch (step.action) {
     case "importImage":
-      // Placeholder: in real implementation use place or open + copy
-      console.log("Import:", step.path, "as", step.name);
-      // TODO: implement actual place/import via UXP storage + place
+      log(`导入: ${step.name || step.path}`);
+      // TODO: real import via place
       break;
 
     case "transform": {
@@ -82,9 +159,7 @@ async function executeStep(step, doc) {
 
     case "setLayerProperty": {
       const layer = findLayer(step.name);
-      if (layer && step.property) {
-        layer[step.property] = step.value;
-      }
+      if (layer && step.property) layer[step.property] = step.value;
       break;
     }
 
@@ -100,22 +175,18 @@ async function executeStep(step, doc) {
       if (layer && step.filter === "gaussianBlur") {
         await layer.applyGaussianBlur(step.params?.radius || 1);
       }
-      // Add more filter cases as needed
       break;
     }
 
     case "addText":
-      // Placeholder for text creation
-      console.log("Add text:", step.content, step.position);
+      log(`添加文字: ${step.content}`);
       break;
 
     case "batchPlay":
-      if (step.descriptor) {
-        await action.batchPlay([step.descriptor], {});
-      }
+      if (step.descriptor) await action.batchPlay([step.descriptor], {});
       break;
 
     default:
-      console.log("Unknown action:", step.action);
+      log(`未知操作: ${step.action}`);
   }
 }
