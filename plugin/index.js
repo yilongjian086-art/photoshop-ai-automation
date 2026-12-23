@@ -46,17 +46,21 @@ document.getElementById("runBtn").addEventListener("click", async () => {
   try {
     const materialPath = document.getElementById("materialPath").value;
     const referencePath = document.getElementById("referencePath").value;
+    const provider = document.getElementById("provider").value;
+    const model = document.getElementById("model").value;
+    const apiKey = document.getElementById("apiKey").value;
 
     const res = await fetch(`${SERVER}/plan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, materialPath, referencePath })
+      body: JSON.stringify({ prompt, materialPath, referencePath, provider, model, apiKey })
     });
     const plan = await res.json();
 
     setProgress(40);
     setStatus("正在执行操作...");
     log(`计划就绪，共 ${plan.steps?.length || 0} 步`);
+    if (plan.error) log(`注意: ${plan.error}`);
 
     await executePlan(plan);
 
@@ -133,13 +137,42 @@ async function executePlan(plan) {
   }, { commandName: "AI Automation" });
 }
 
+async function placeImage(filePath, layerName) {
+  try {
+    const file = await fs.getEntryWithUrl(`file:${filePath}`);
+    if (!file) throw new Error('File not accessible');
+
+    // Use batchPlay to place the file
+    await action.batchPlay([
+      {
+        _obj: "placeEvent",
+        null: { _path: filePath, _kind: "local" },
+        freeTransformCenterState: { _enum: "quadCenterState", _value: "QCSAverage" },
+        offset: { _obj: "offset", horizontal: { _unit: "pixelsUnit", _value: 0 }, vertical: { _unit: "pixelsUnit", _value: 0 } }
+      }
+    ], {});
+
+    const active = app.activeDocument.activeLayers[0];
+    if (active && layerName) active.name = layerName;
+    log(`已导入: ${layerName || filePath}`);
+  } catch (err) {
+    log(`导入失败: ${err.message}`);
+    // Fallback: try open
+    try {
+      await app.open(filePath);
+      log(`已打开文件: ${filePath}`);
+    } catch (e2) {
+      log(`打开也失败: ${e2.message}`);
+    }
+  }
+}
+
 async function executeStep(step, doc) {
   const findLayer = (name) => doc.layers.find(l => l.name === name);
 
   switch (step.action) {
     case "importImage":
-      log(`导入素材: ${step.name || step.path}`);
-      // Real implementation would use place or open+copy here
+      if (step.path) await placeImage(step.path, step.name);
       break;
 
     case "transform": {
@@ -148,17 +181,13 @@ async function executeStep(step, doc) {
         if (step.scale) await layer.scale(step.scale, step.scale);
         if (step.rotate) await layer.rotate(step.rotate);
         if (step.translate) await layer.translate(step.translate.x || 0, step.translate.y || 0);
-        log(`变换完成: ${step.name}`);
       }
       break;
     }
 
     case "setLayerProperty": {
       const layer = findLayer(step.name);
-      if (layer && step.property) {
-        layer[step.property] = step.value;
-        log(`设置 ${step.name}.${step.property} = ${step.value}`);
-      }
+      if (layer && step.property) layer[step.property] = step.value;
       break;
     }
 
@@ -166,22 +195,44 @@ async function executeStep(step, doc) {
       if (step.type === "rectangle" && step.bounds) {
         const [l, t, r, b] = step.bounds;
         await doc.selection.selectRectangle({ left: l, top: t, right: r, bottom: b });
-        log("已创建矩形选区");
       }
       break;
 
     case "applyFilter": {
       const layer = findLayer(step.name);
-      if (layer && step.filter === "gaussianBlur") {
+      if (!layer) break;
+      if (step.filter === "gaussianBlur") {
         await layer.applyGaussianBlur(step.params?.radius || 1);
-        log(`已应用高斯模糊: ${step.params?.radius || 1}`);
+      } else if (step.filter === "highPass") {
+        await layer.applyHighPass(step.params?.radius || 1);
+      } else if (step.filter === "unsharpMask") {
+        // via batchPlay if needed
+        log("Unsharp Mask 需要 batchPlay 实现");
       }
+      break;
+    }
+
+    case "createAdjustmentLayer": {
+      const type = step.type || "brightnessContrast";
+      await action.batchPlay([
+        {
+          _obj: "make",
+          _target: [{ _ref: "adjustmentLayer" }],
+          using: {
+            _obj: "adjustmentLayer",
+            type: { _obj: type }
+          }
+        }
+      ], {});
+      const adj = app.activeDocument.activeLayers[0];
+      if (adj && step.name) adj.name = step.name;
+      log(`已创建调整图层: ${type}`);
       break;
     }
 
     case "addText": {
       const textLayer = await doc.createLayer({
-        name: step.content?.slice(0, 20) || "Text",
+        name: (step.content || "Text").slice(0, 20),
         kind: constants.LayerKind.TEXT
       });
       if (textLayer.textItem) {
@@ -191,15 +242,11 @@ async function executeStep(step, doc) {
           textLayer.textItem.position = [step.position.x || 0, step.position.y || 0];
         }
       }
-      log(`已添加文字: ${step.content}`);
       break;
     }
 
     case "batchPlay":
-      if (step.descriptor) {
-        await action.batchPlay([step.descriptor], {});
-        log("已执行 batchPlay");
-      }
+      if (step.descriptor) await action.batchPlay([step.descriptor], {});
       break;
 
     default:
