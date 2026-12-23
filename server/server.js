@@ -22,25 +22,34 @@ async function callLLM(provider, apiKey, model, systemPrompt, userMessage, image
     { role: 'system', content: systemPrompt }
   ];
 
-  if (imageBase64 && provider === 'openai') {
-    messages.push({
-      role: 'user',
-      content: [
+  // Build user message, attach image when available
+  let userContent = userMessage;
+  if (imageBase64) {
+    if (provider === 'openai') {
+      userContent = [
         { type: 'text', text: userMessage },
         { type: 'image_url', image_url: { url: `data:image/png;base64,${imageBase64}` } }
-      ]
-    });
-  } else {
-    messages.push({ role: 'user', content: userMessage });
+      ];
+    } else if (provider === 'ollama') {
+      // Ollama vision format: content + images array
+      userContent = userMessage;
+      // images will be attached below
+    }
   }
+
+  const userMsg = { role: 'user', content: userContent };
+  if (provider === 'ollama' && imageBase64) {
+    userMsg.images = [imageBase64];
+  }
+  messages.push(userMsg);
 
   if (provider === 'ollama') {
     const res = await axios.post('http://127.0.0.1:11434/api/chat', {
-      model: model || 'llama3.1',
+      model: model || 'llama3.2-vision',
       messages,
       stream: false,
       format: 'json'
-    }, { timeout: 120000 });
+    }, { timeout: 180000 });
     return res.data.message?.content || '';
   }
 
@@ -108,7 +117,6 @@ app.post('/plan', async (req, res) => {
   }
 });
 
-// New: visual review + self-correction
 app.post('/review', async (req, res) => {
   const { prompt, imageBase64, currentLayers = [], provider = 'ollama', apiKey = '', model = '' } = req.body;
 
