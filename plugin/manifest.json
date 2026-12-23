@@ -1,0 +1,31 @@
+{
+  "id": "com.yilongjian.photoshop-ai-automation",
+  "name": "AI Automation",
+  "version": "0.1.0",
+  "main": "index.html",
+  "host": {
+    "app": "PS",
+    "minVersion": "24.0.0"
+  },
+  "manifestVersion": 5,
+  "requiredPermissions": {
+    "network": {
+      "domains": [
+        "http://127.0.0.1:3000",
+        "http://localhost:3000",
+        "https://api.openai.com",
+        "https://api.stability.ai"
+      ]
+    },
+    "localFileSystem": "request"
+  },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "aiAutomationPanel",
+      "label": {
+        "default": "AI Automation"
+      }
+    }
+  ]
+}
