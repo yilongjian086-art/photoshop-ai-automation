@@ -1,83 +1,59 @@
 # Photoshop AI Automation
 
-Adobe Photoshop UXP 插件 + 本地 Bridge Server，实现：
+Adobe Photoshop UXP 插件 + 本地 Bridge Server。
 
-- 接入多种云端 AI 平台（OpenAI / Stability / Gemini / 兼容 API 等）
-- 接入本地部署 AI（ComfyUI / Automatic1111 / Ollama / LM Studio 等）
-- 全流程自动化排版编辑
-- 从指定文件夹智能拉取素材，进行拼凑与修图
+**核心定位**：不做生成式出图。让 AI 像人一样操作 Photoshop 工具进行修图、拼凑、排版（放置图层、选区、蒙版、调整、变换、添加文字等）。支持提供参考图和素材文件夹，让 AI 参考后自动执行编辑。
 
-## 架构概览
+## 架构
 
 ```
-Photoshop (UXP Plugin)  ←→  Local Bridge Server (Node.js)  ←→  AI Providers
+Photoshop (UXP Plugin)  ←→  Local Bridge Server (Node.js)
                                       ↓
-                                 Material Folders (本地文件系统)
+                                 LLM (Ollama / OpenAI / Gemini 等)
+                                      ↓
+                                 素材文件夹 / 参考图
 ```
 
-- **UXP Plugin**：面板 UI、导出画布/选区、导入结果为图层、与本地服务器通信
-- **Bridge Server**：处理文件系统访问、AI 调度、素材检索、排版规划（通过 LLM）
-- 所有敏感操作（文件读取、本地 AI 调用）都在服务器侧完成，插件只负责 UI 与 Photoshop API
+- **插件**：面板 UI + 调用 Photoshop UXP API 执行具体操作
+- **Bridge Server**：扫描素材/参考图文件夹、调用 LLM 生成操作序列、管理文件路径
+- AI 输出的是一系列 Photoshop 操作指令（JSON），而不是新生成的图片
 
-## 功能规划
+## 安装方式（终端用户无需 Developer Tool）
 
-### 1. AI 平台接入
-- 云端：OpenAI (gpt-image / DALL·E / GPT-4o)、Stability AI、Google Gemini、任意 OpenAI 兼容端点
-- 本地：ComfyUI (HTTP API)、Automatic1111、Ollama / LM Studio（用于 LLM 规划排版）
+插件打包为 `.ccx` 文件后，用户双击即可通过 Creative Cloud Desktop 直接安装，无需开启开发者模式或 UXP Developer Tool。
 
-### 2. 全流程自动化排版
-用户输入自然语言需求，例如：
-> “用素材文件夹里的产品图和背景，做一个电商海报，标题放顶部，价格放右下角”
+开发阶段仍可使用 UDT 加载源码调试；发布时提供 `.ccx`。
 
-流程：
-1. LLM 生成排版计划（JSON：图层类型、位置、文本内容、需要的素材关键词）
-2. 服务器扫描素材文件夹，按关键词/图像描述匹配文件
-3. 缺失的元素调用生成式 AI 创建
-4. 插件按计划在 Photoshop 中创建图层、放置素材、添加文字、应用效果
+## 核心流程
 
-### 3. 文件夹素材智能拉取
-- 支持指定一个或多个素材文件夹
-- 按文件名、标签、或通过 AI 图像理解进行匹配
-- 自动导入为图层并按规划排布
+1. 用户在面板输入任务描述，并指定素材文件夹 / 参考图路径
+2. Server 扫描文件夹，可选地让 LLM 理解图片内容
+3. LLM 根据任务 + 可用素材，生成一个操作序列（例如：导入某文件为图层、移动到指定位置、创建选区、应用蒙版、调整色彩、添加文字图层等）
+4. 插件按序列调用 Photoshop UXP API 执行每一步
+5. 用户可以随时中断、回滚或人工精修
 
-## 快速开始
+## 功能特点
 
-### 1. 启动本地 Bridge Server
+- **纯操作式修图**：AI 只发出 Photoshop 原生操作，不生成新像素
+- **参考图 + 素材文件夹**：AI 可以“看到”参考图和素材（通过文件名、可选视觉理解）后决定如何使用它们
+- **全流程自动化**：从任务描述到完成排版/修图，可一键执行
+- **可人工干预**：每步操作都可回滚，用户可随时接手
+
+## 快速开始（开发）
+
 ```bash
 cd server
 npm install
 npm start
 ```
-默认运行在 `http://127.0.0.1:3000`
 
-### 2. 加载 UXP 插件
-1. 安装 Adobe UXP Developer Tool
-2. 在 Photoshop 中开启 Developer Mode
-3. 在 UDT 中 Add Plugin → 选择 `plugin/manifest.json`
-4. Load 插件
-5. 在 Photoshop 中打开面板
-
-### 3. 配置
-在插件面板或服务器 `config` 中填入：
-- 各平台 API Key
-- 本地 ComfyUI 地址（默认 `http://127.0.0.1:8188`）
-- 素材文件夹路径
-
-## 开发计划
-
-- [ ] 完善 UXP 插件面板 UI
-- [ ] 实现与 Photoshop 画布/图层的双向同步
-- [ ] 完善 AI Provider 抽象层
-- [ ] 实现 LLM 驱动的排版规划引擎
-- [ ] 素材文件夹扫描与智能匹配（文件名 + 可选 CLIP/视觉嵌入）
-- [ ] 支持 ComfyUI 工作流直接调用
-- [ ] 一键自动化流程示例
+用 UXP Developer Tool 加载 `plugin/manifest.json` 进行调试。
 
 ## 技术栈
 
 - Photoshop UXP (JavaScript)
-- Node.js + Express (Bridge Server)
-- 可选：Python 后端（如需更强的图像处理或嵌入匹配）
+- Node.js Bridge Server
+- LLM（Ollama / OpenAI / 兼容 API）负责规划操作序列
 
 ## 许可证
 
