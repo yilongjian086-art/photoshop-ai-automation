@@ -14,7 +14,7 @@
     <section class="card">
       <h3>任务</h3>
       <label for="prompt">描述你想要的效果</label>
-      <textarea id="prompt" placeholder="例如：用素材文件夹里的产品图和背景，做一个电商海报。产品图居中，标题放顶部，价格放右下角。参考图的色调。"></textarea>
+      <textarea id="prompt" placeholder="例如：用素材文件夹里的产品图和背景，做一个电商海报。产品图居中，标题放顶部，价格放右下角。"></textarea>
     </section>
 
     <section class="card">
@@ -32,12 +32,30 @@
         <div class="field">
           <label>参考图文件夹（可选）</label>
           <div class="input-group">
-            <input type="text" id="referencePath" placeholder="可选，用于风格参考" readonly>
+            <input type="text" id="referencePath" placeholder="可选" readonly>
             <button id="browseRefBtn" class="secondary">浏览</button>
           </div>
         </div>
       </div>
-      <div id="materialInfo" class="hint"></div>
+    </section>
+
+    <section class="card">
+      <h3>AI 设置</h3>
+      <div class="field">
+        <label>提供商</label>
+        <select id="provider">
+          <option value="ollama">本地 Ollama</option>
+          <option value="openai">OpenAI</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>模型（可选）</label>
+        <input type="text" id="model" placeholder="ollama: llama3.1 | openai: gpt-4o-mini">
+      </div>
+      <div class="field">
+        <label>API Key（OpenAI 必填）</label>
+        <input type="password" id="apiKey" placeholder="sk-...">
+      </div>
     </section>
 
     <section class="card">
