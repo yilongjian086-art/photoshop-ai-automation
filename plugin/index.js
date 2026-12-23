@@ -145,7 +145,8 @@ function getLayersInfo() {
       name: l.name,
       visible: l.visible,
       opacity: l.opacity,
-      kind: l.kind
+      kind: l.kind,
+      blendMode: l.blendMode
     })).slice(0, 20);
   } catch (e) {
     return [];
@@ -303,6 +304,25 @@ async function createPath(step) {
   log(`已创建路径: ${step.name || "Work Path"}`);
 }
 
+const BLEND_MODES = {
+  normal: constants.BlendMode.NORMAL,
+  multiply: constants.BlendMode.MULTIPLY,
+  screen: constants.BlendMode.SCREEN,
+  overlay: constants.BlendMode.OVERLAY,
+  softLight: constants.BlendMode.SOFTLIGHT,
+  hardLight: constants.BlendMode.HARDLIGHT,
+  colorDodge: constants.BlendMode.COLORDODGE,
+  colorBurn: constants.BlendMode.COLORBURN,
+  darken: constants.BlendMode.DARKEN,
+  lighten: constants.BlendMode.LIGHTEN,
+  difference: constants.BlendMode.DIFFERENCE,
+  exclusion: constants.BlendMode.EXCLUSION,
+  hue: constants.BlendMode.HUE,
+  saturation: constants.BlendMode.SATURATION,
+  color: constants.BlendMode.COLOR,
+  luminosity: constants.BlendMode.LUMINOSITY
+};
+
 async function executeStep(step) {
   const doc = app.activeDocument;
   const findLayer = (name) => doc ? doc.layers.find(l => l.name === name) : null;
@@ -411,6 +431,16 @@ async function executeStep(step) {
       break;
     }
 
+    case "setBlendMode": {
+      const layer = findLayer(step.name);
+      if (layer && step.mode) {
+        const mode = BLEND_MODES[step.mode] || constants.BlendMode.NORMAL;
+        layer.blendMode = mode;
+        log(`已设置混合模式: ${step.name} → ${step.mode}`);
+      }
+      break;
+    }
+
     case "convertToSmartObject": {
       const layer = findLayer(step.name);
       if (layer) {
@@ -482,10 +512,42 @@ async function executeStep(step) {
     case "applyFilter": {
       const layer = findLayer(step.name);
       if (!layer) break;
+      const p = step.params || {};
       if (step.filter === "gaussianBlur") {
-        await layer.applyGaussianBlur(step.params?.radius || 1);
+        await layer.applyGaussianBlur(p.radius || 1);
+        log(`高斯模糊: ${p.radius || 1}`);
       } else if (step.filter === "highPass") {
-        await layer.applyHighPass(step.params?.radius || 1);
+        await layer.applyHighPass(p.radius || 1);
+        log(`高反差保留: ${p.radius || 1}`);
+      } else if (step.filter === "unsharpMask") {
+        await action.batchPlay([
+          {
+            _obj: "unsharpMask",
+            amount: { _unit: "percentUnit", _value: p.amount || 100 },
+            radius: { _unit: "pixelsUnit", _value: p.radius || 1 },
+            threshold: p.threshold || 0
+          }
+        ], {});
+        log("USM 锐化");
+      } else if (step.filter === "addNoise") {
+        await action.batchPlay([
+          {
+            _obj: "addNoise",
+            amount: { _unit: "percentUnit", _value: p.amount || 5 },
+            distribution: { _enum: "distribution", _value: "gaussian" },
+            monochromatic: p.monochromatic !== false
+          }
+        ], {});
+        log("添加杂色");
+      } else if (step.filter === "motionBlur") {
+        await action.batchPlay([
+          {
+            _obj: "motionBlur",
+            angle: p.angle || 0,
+            distance: { _unit: "pixelsUnit", _value: p.distance || 10 }
+          }
+        ], {});
+        log("动感模糊");
       }
       break;
     }
