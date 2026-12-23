@@ -39,7 +39,7 @@ document.getElementById("runBtn").addEventListener("click", async () => {
   isRunning = true;
   document.getElementById("runBtn").disabled = true;
   document.getElementById("stopBtn").disabled = false;
-  setProgress(10);
+  setProgress(5);
   setStatus("正在规划...");
   log("开始规划");
 
@@ -57,16 +57,49 @@ document.getElementById("runBtn").addEventListener("click", async () => {
     });
     const plan = await res.json();
 
-    setProgress(40);
+    setProgress(20);
     setStatus("正在执行操作...");
-    log(`计划就绪，共 ${plan.steps?.length || 0} 步`);
+    log(`初始计划，共 ${plan.steps?.length || 0} 步`);
     if (plan.error) log(`注意: ${plan.error}`);
 
     await executePlan(plan);
 
+    // Self-review loop (max 2 rounds)
+    for (let round = 0; round < 2 && isRunning; round++) {
+      setStatus(`正在检查结果 (第${round + 1}轮)...`);
+      log(`开始自检第 ${round + 1} 轮`);
+
+      const snapshot = await captureSnapshot();
+      const layersInfo = getLayersInfo();
+
+      const reviewRes = await fetch(`${SERVER}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          imageBase64: snapshot,
+          currentLayers: layersInfo,
+          provider,
+          model,
+          apiKey
+        })
+      });
+      const review = await reviewRes.json();
+
+      log(`检查结果: ${review.ok ? "通过" : "需要修正"} - ${review.reason || ""}`);
+
+      if (review.ok || !review.steps || review.steps.length === 0) {
+        log("结果可接受，停止修正");
+        break;
+      }
+
+      setStatus("正在自动修正...");
+      await executePlan({ steps: review.steps });
+    }
+
     setProgress(100);
     setStatus("完成", "success");
-    log("执行完成");
+    log("全部流程结束");
   } catch (e) {
     setStatus("错误: " + e.message, "error");
     log("错误: " + e.message);
@@ -105,6 +138,50 @@ function log(msg) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+function getLayersInfo() {
+  try {
+    const doc = app.activeDocument;
+    if (!doc) return [];
+    return doc.layers.map(l => ({
+      name: l.name,
+      visible: l.visible,
+      opacity: l.opacity,
+      kind: l.kind
+    })).slice(0, 20);
+  } catch (e) {
+    return [];
+  }
+}
+
+async function captureSnapshot() {
+  try {
+    const doc = app.activeDocument;
+    if (!doc) return null;
+
+    const tempFolder = await fs.getTemporaryFolder();
+    const tempFile = await tempFolder.createFile("snapshot.png", { overwrite: true });
+
+    await core.executeAsModal(async () => {
+      await action.batchPlay([
+        {
+          _obj: "export",
+          as: { _obj: "PNGFormat" },
+          in: { _path: tempFile.nativePath, _kind: "local" },
+          copy: true
+        }
+      ], {});
+    }, { commandName: "Capture Snapshot" });
+
+    const arrayBuffer = await tempFile.read({ format: require("uxp").storage.formats.binary });
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+    log("已截取当前画面");
+    return base64;
+  } catch (err) {
+    log(`截图失败: ${err.message}`);
+    return null;
+  }
+}
+
 async function executePlan(plan) {
   if (!plan.steps || !Array.isArray(plan.steps)) {
     log("无有效步骤");
@@ -132,17 +209,12 @@ async function executePlan(plan) {
       } catch (err) {
         log(`步骤失败: ${step.action} - ${err.message}`);
       }
-      setProgress(40 + Math.round((i + 1) / total * 50));
     }
   }, { commandName: "AI Automation" });
 }
 
 async function placeImage(filePath, layerName) {
   try {
-    const file = await fs.getEntryWithUrl(`file:${filePath}`);
-    if (!file) throw new Error('File not accessible');
-
-    // Use batchPlay to place the file
     await action.batchPlay([
       {
         _obj: "placeEvent",
@@ -151,13 +223,11 @@ async function placeImage(filePath, layerName) {
         offset: { _obj: "offset", horizontal: { _unit: "pixelsUnit", _value: 0 }, vertical: { _unit: "pixelsUnit", _value: 0 } }
       }
     ], {});
-
     const active = app.activeDocument.activeLayers[0];
     if (active && layerName) active.name = layerName;
     log(`已导入: ${layerName || filePath}`);
   } catch (err) {
     log(`导入失败: ${err.message}`);
-    // Fallback: try open
     try {
       await app.open(filePath);
       log(`已打开文件: ${filePath}`);
@@ -205,9 +275,6 @@ async function executeStep(step, doc) {
         await layer.applyGaussianBlur(step.params?.radius || 1);
       } else if (step.filter === "highPass") {
         await layer.applyHighPass(step.params?.radius || 1);
-      } else if (step.filter === "unsharpMask") {
-        // via batchPlay if needed
-        log("Unsharp Mask 需要 batchPlay 实现");
       }
       break;
     }
@@ -218,15 +285,11 @@ async function executeStep(step, doc) {
         {
           _obj: "make",
           _target: [{ _ref: "adjustmentLayer" }],
-          using: {
-            _obj: "adjustmentLayer",
-            type: { _obj: type }
-          }
+          using: { _obj: "adjustmentLayer", type: { _obj: type } }
         }
       ], {});
       const adj = app.activeDocument.activeLayers[0];
       if (adj && step.name) adj.name = step.name;
-      log(`已创建调整图层: ${type}`);
       break;
     }
 
