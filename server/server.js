@@ -10,12 +10,44 @@ app.use(express.json({ limit: '50mb' }));
 
 const PORT = 3000;
 
-// Load full tools knowledge (read from file in real deployment)
 let PS_TOOLS_KNOWLEDGE = '';
 try {
   PS_TOOLS_KNOWLEDGE = fs.readFileSync(path.join(__dirname, 'ps-tools-knowledge.md'), 'utf8');
 } catch (e) {
   PS_TOOLS_KNOWLEDGE = 'Use Photoshop DOM and batchPlay for non-destructive editing.';
+}
+
+async function callLLM(provider, apiKey, model, systemPrompt, userMessage) {
+  if (provider === 'ollama') {
+    const res = await axios.post('http://127.0.0.1:11434/api/chat', {
+      model: model || 'llama3.1',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userMessage }
+      ],
+      stream: false,
+      format: 'json'
+    }, { timeout: 120000 });
+    return res.data.message?.content || '';
+  }
+
+  if (provider === 'openai') {
+    const res = await axios.post('https://api.openai.com/v1/chat/completions', {
+      model: model || 'gpt-4o-mini',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userMessage }
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.2
+    }, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      timeout: 120000
+    });
+    return res.data.choices?.[0]?.message?.content || '';
+  }
+
+  throw new Error('Unsupported provider');
 }
 
 app.post('/materials/scan', async (req, res) => {
@@ -26,15 +58,12 @@ app.post('/materials/scan', async (req, res) => {
   const files = await fs.readdir(folder);
   const images = files
     .filter(f => /\.(png|jpg|jpeg|webp|psd|tif|tiff)$/i.test(f))
-    .map(f => ({
-      name: f,
-      path: path.join(folder, f)
-    }));
+    .map(f => ({ name: f, path: path.join(folder, f) }));
   res.json({ images, count: images.length });
 });
 
 app.post('/plan', async (req, res) => {
-  const { prompt, materialPath, referencePath, provider = 'ollama' } = req.body;
+  const { prompt, materialPath, referencePath, provider = 'ollama', apiKey = '', model = '' } = req.body;
 
   let materials = [];
   if (materialPath) {
@@ -44,65 +73,45 @@ app.post('/plan', async (req, res) => {
     } catch (e) {}
   }
 
-  // System prompt that injects full PS tools knowledge
-  const systemPrompt = `${PS_TOOLS_KNOWLEDGE}\n\nYou are controlling Photoshop. Output ONLY a valid JSON object with a "steps" array. Prefer non-destructive operations.`;
+  const systemPrompt = `${PS_TOOLS_KNOWLEDGE}\n\nYou control Photoshop via structured JSON operations. Prefer non-destructive workflows. Output ONLY valid JSON with a "steps" array. No extra text.`;
 
-  // TODO: Replace with real LLM call (Ollama / OpenAI / etc.)
-  // Example: const llmResponse = await callLLM(systemPrompt, userMessage);
+  const userMessage = `Task: ${prompt}\n\nAvailable materials:\n${materials.map(m => `- ${m.name} (${m.path})`).join('\n') || 'None'}\n\nGenerate a step-by-step plan using importImage, transform, createSelection, applyFilter, addText, createAdjustmentLayer, setLayerProperty, batchPlay.`;
 
-  // Richer example plan that demonstrates more tools
-  const plan = {
-    summary: "Demo plan using multiple Photoshop tools based on knowledge base",
-    materialsFound: materials.length,
-    materials: materials.slice(0, 5).map(m => m.name),
-    steps: [
-      {
-        action: "importImage",
-        path: materials[0]?.path || "",
-        name: materials[0]?.name?.replace(/\.[^.]+$/, '') || "BaseLayer"
-      },
-      {
-        action: "transform",
-        name: materials[0]?.name?.replace(/\.[^.]+$/, '') || "BaseLayer",
-        scale: 90,
-        translate: { x: 50, y: 30 }
-      },
-      {
-        action: "createSelection",
-        type: "rectangle",
-        bounds: [80, 80, 600, 800]
-      },
-      {
-        action: "applyFilter",
-        name: materials[0]?.name?.replace(/\.[^.]+$/, '') || "BaseLayer",
-        filter: "gaussianBlur",
-        params: { radius: 0.8 }
-      },
-      {
-        action: "addText",
-        content: "AI Edited",
-        position: { x: 100, y: 60 },
-        fontSize: 36,
-        color: { red: 255, green: 255, blue: 255 }
-      },
-      {
-        action: "setLayerProperty",
-        name: "AI Edited",
-        property: "opacity",
-        value: 95
-      }
-    ],
-    note: "This is a demo plan. Connect a real LLM to generate dynamic steps using the tools knowledge."
-  };
+  try {
+    const llmText = await callLLM(provider, apiKey, model, systemPrompt, userMessage);
+    let plan;
+    try {
+      plan = JSON.parse(llmText);
+    } catch (e) {
+      // Fallback extract JSON
+      const match = llmText.match(/\{[\s\S]*\}/);
+      plan = match ? JSON.parse(match[0]) : null;
+    }
 
-  res.json(plan);
-});
+    if (!plan || !plan.steps) {
+      throw new Error('LLM did not return valid steps');
+    }
 
-app.post('/generate', (req, res) => {
-  res.json({ message: 'Image generation is disabled. Pure tool-operation mode only.' });
+    res.json({
+      summary: plan.summary || 'Generated by LLM',
+      materialsFound: materials.length,
+      steps: plan.steps
+    });
+  } catch (err) {
+    console.error('LLM error:', err.message);
+    // Fallback demo plan
+    res.json({
+      summary: 'Fallback plan (LLM unavailable)',
+      error: err.message,
+      materialsFound: materials.length,
+      steps: [
+        { action: 'importImage', path: materials[0]?.path || '', name: 'Base' },
+        { action: 'addText', content: 'AI Edit', position: { x: 100, y: 80 }, fontSize: 48 }
+      ]
+    });
+  }
 });
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Bridge server running at http://127.0.0.1:${PORT}`);
-  console.log('PS Tools Knowledge loaded from file for AI planning');
 });
