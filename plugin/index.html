@@ -6,25 +6,58 @@
 </head>
 <body>
   <div id="app">
-    <h3>AI Automation</h3>
-    <div class="section">
-      <label>任务描述</label>
-      <textarea id="prompt" placeholder="例如：用素材文件夹制作一个产品海报，标题居中，价格放右下"></textarea>
-    </div>
-    <div class="section">
-      <label>素材文件夹路径</label>
-      <input type="text" id="materialPath" placeholder="D:\\Materials\\Products">
-    </div>
-    <div class="section">
-      <label>AI 提供商</label>
-      <select id="provider">
-        <option value="openai">OpenAI</option>
-        <option value="comfyui">本地 ComfyUI</option>
-        <option value="ollama">本地 Ollama (LLM)</option>
-      </select>
-    </div>
-    <button id="runBtn">开始自动化</button>
-    <div id="status"></div>
+    <header>
+      <h2>AI Automation</h2>
+      <p class="subtitle">操作式 AI 修图 / 拼凑</p>
+    </header>
+
+    <section class="card">
+      <h3>任务</h3>
+      <label for="prompt">描述你想要的效果</label>
+      <textarea id="prompt" placeholder="例如：用素材文件夹里的产品图和背景，做一个电商海报。产品图居中，标题放顶部，价格放右下角。参考图的色调。"></textarea>
+    </section>
+
+    <section class="card">
+      <h3>素材与参考</h3>
+      <div class="row">
+        <div class="field">
+          <label>素材文件夹</label>
+          <div class="input-group">
+            <input type="text" id="materialPath" placeholder="选择或输入路径" readonly>
+            <button id="browseMaterialBtn" class="secondary">浏览</button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>参考图文件夹（可选）</label>
+          <div class="input-group">
+            <input type="text" id="referencePath" placeholder="可选，用于风格参考" readonly>
+            <button id="browseRefBtn" class="secondary">浏览</button>
+          </div>
+        </div>
+      </div>
+      <div id="materialInfo" class="hint"></div>
+    </section>
+
+    <section class="card">
+      <h3>执行</h3>
+      <div class="button-row">
+        <button id="runBtn" class="primary">开始执行</button>
+        <button id="stopBtn" class="danger" disabled>停止</button>
+      </div>
+      <div id="progress" class="progress-bar"><div id="progressFill"></div></div>
+    </section>
+
+    <section class="card">
+      <h3>状态</h3>
+      <div id="status" class="status-box">就绪</div>
+      <div id="log" class="log-box"></div>
+    </section>
+
+    <footer>
+      <button id="clearLogBtn" class="text">清空日志</button>
+    </footer>
   </div>
   <script src="index.js"></script>
 </body>
