@@ -11,18 +11,25 @@ app.use(express.json({ limit: '50mb' }));
 const PORT = 3000;
 
 let PS_TOOLS_KNOWLEDGE = '';
+let PS_SKILLS = '';
 try {
   PS_TOOLS_KNOWLEDGE = fs.readFileSync(path.join(__dirname, 'ps-tools-knowledge.md'), 'utf8');
 } catch (e) {
   PS_TOOLS_KNOWLEDGE = 'Use Photoshop DOM and batchPlay for non-destructive editing.';
 }
+try {
+  PS_SKILLS = fs.readFileSync(path.join(__dirname, 'ps-skills.md'), 'utf8');
+} catch (e) {
+  PS_SKILLS = '';
+}
+
+const FULL_SYSTEM_KNOWLEDGE = `${PS_SKILLS}\n\n---\n\n${PS_TOOLS_KNOWLEDGE}`;
 
 async function callLLM(provider, apiKey, model, systemPrompt, userMessage, imageBase64 = null) {
   const messages = [
     { role: 'system', content: systemPrompt }
   ];
 
-  // Build user message, attach image when available
   let userContent = userMessage;
   if (imageBase64) {
     if (provider === 'openai') {
@@ -31,9 +38,7 @@ async function callLLM(provider, apiKey, model, systemPrompt, userMessage, image
         { type: 'image_url', image_url: { url: `data:image/png;base64,${imageBase64}` } }
       ];
     } else if (provider === 'ollama') {
-      // Ollama vision format: content + images array
       userContent = userMessage;
-      // images will be attached below
     }
   }
 
@@ -96,7 +101,7 @@ app.post('/plan', async (req, res) => {
     } catch (e) {}
   }
 
-  const systemPrompt = `${PS_TOOLS_KNOWLEDGE}\n\nYou control Photoshop. Output ONLY valid JSON with a "steps" array. Prefer non-destructive ops.`;
+  const systemPrompt = `${FULL_SYSTEM_KNOWLEDGE}\n\nYou are an expert Photoshop operator. Output ONLY valid JSON with a "steps" array. Prefer non-destructive operations. Follow the skills and shortcuts knowledge above.`;
   const userMessage = `Task: ${prompt}\n\nMaterials:\n${materials.map(m => `- ${m.name} (${m.path})`).join('\n') || 'None'}\n\nGenerate steps.`;
 
   try {
@@ -120,7 +125,7 @@ app.post('/plan', async (req, res) => {
 app.post('/review', async (req, res) => {
   const { prompt, imageBase64, currentLayers = [], provider = 'ollama', apiKey = '', model = '' } = req.body;
 
-  const systemPrompt = `${PS_TOOLS_KNOWLEDGE}\n\nYou are reviewing a Photoshop result. Decide if it matches the original task. If not, output correction steps. Always reply with valid JSON.`;
+  const systemPrompt = `${FULL_SYSTEM_KNOWLEDGE}\n\nYou are reviewing a Photoshop result against the original task. Use the skills knowledge to judge quality of layout, text, paths, and adjustments. If not good enough, output correction steps. Always reply with valid JSON.`;
 
   const userMessage = `Original task: ${prompt}\n\nCurrent layers: ${JSON.stringify(currentLayers)}\n\nIs the result good enough? Reply with:\n{\n  "ok": true/false,\n  "reason": "short explanation",\n  "steps": [ ... correction steps if not ok ... ]\n}`;
 
@@ -136,4 +141,5 @@ app.post('/review', async (req, res) => {
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Bridge server running at http://127.0.0.1:${PORT}`);
+  console.log('PS Skills + Tools Knowledge loaded for AI');
 });
