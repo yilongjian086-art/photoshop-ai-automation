@@ -62,7 +62,7 @@ label {
   color: var(--text-dim);
 }
 
-textarea, input {
+textarea, input, select {
   width: 100%;
   padding: 8px;
   background: #1a1a1a;
@@ -155,7 +155,7 @@ button.text {
 
 .log-box {
   margin-top: 8px;
-  max-height: 120px;
+  max-height: 140px;
   overflow-y: auto;
   font-size: 11px;
   color: var(--text-dim);
@@ -172,4 +172,8 @@ button.text {
 
 footer {
   text-align: right;
+}
+
+.field {
+  margin-bottom: 8px;
 }
