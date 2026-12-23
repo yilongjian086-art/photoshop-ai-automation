@@ -261,12 +261,19 @@ function applyTextStyle(textItem, step) {
 
 async function createPath(step) {
   if (!step.points || step.points.length < 2) return;
-  const pathPoints = step.points.map(p => ({
-    anchor: [p.x, p.y],
-    leftDirection: p.leftDirection || [p.x, p.y],
-    rightDirection: p.rightDirection || [p.x, p.y],
-    kind: "corner"
-  }));
+
+  const points = step.points.map(p => {
+    const anchor = [p.x, p.y];
+    const left = p.leftDirection || anchor;
+    const right = p.rightDirection || anchor;
+    return {
+      _obj: "pathPoint",
+      anchor: { _obj: "point", horizontal: anchor[0], vertical: anchor[1] },
+      leftDirection: { _obj: "point", horizontal: left[0], vertical: left[1] },
+      rightDirection: { _obj: "point", horizontal: right[0], vertical: right[1] },
+      pointType: { _enum: "pointType", _value: (p.leftDirection || p.rightDirection) ? "smooth" : "corner" }
+    };
+  });
 
   await action.batchPlay([
     {
@@ -282,13 +289,7 @@ async function createPath(step) {
               {
                 _obj: "subpathsList",
                 closedSubpath: step.closed !== false,
-                points: pathPoints.map(pt => ({
-                  _obj: "pathPoint",
-                  anchor: { _obj: "point", horizontal: pt.anchor[0], vertical: pt.anchor[1] },
-                  leftDirection: { _obj: "point", horizontal: pt.leftDirection[0], vertical: pt.leftDirection[1] },
-                  rightDirection: { _obj: "point", horizontal: pt.rightDirection[0], vertical: pt.rightDirection[1] },
-                  pointType: { _enum: "pointType", _value: "smooth" }
-                }))
+                points
               }
             ]
           }
@@ -330,6 +331,67 @@ async function executeStep(step, doc) {
     case "setLayerProperty": {
       const layer = findLayer(step.name);
       if (layer && step.property) layer[step.property] = step.value;
+      break;
+    }
+
+    case "convertToSmartObject": {
+      const layer = findLayer(step.name);
+      if (layer) {
+        await action.batchPlay([
+          {
+            _obj: "newPlacedLayer",
+            _target: [{ _ref: "layer", _name: step.name }]
+          }
+        ], {});
+        log(`已转为智能对象: ${step.name}`);
+      }
+      break;
+    }
+
+    case "createLayerMask": {
+      const layer = findLayer(step.name);
+      if (layer) {
+        await action.batchPlay([
+          {
+            _obj: "make",
+            new: { _class: "channel" },
+            at: { _ref: "channel", _enum: "channel", _value: "mask" },
+            using: { _enum: "userMaskEnabled", _value: step.reveal !== false ? "revealSelection" : "hideSelection" }
+          }
+        ], {});
+        log(`已创建图层蒙版: ${step.name}`);
+      }
+      break;
+    }
+
+    case "applyLayerStyle": {
+      const layer = findLayer(step.name);
+      if (layer) {
+        const style = step.style || "dropShadow";
+        const params = step.params || {};
+        if (style === "dropShadow") {
+          await action.batchPlay([
+            {
+              _obj: "set",
+              _target: [{ _ref: "layer", _name: step.name }],
+              to: {
+                _obj: "layer",
+                layerEffects: {
+                  _obj: "layerEffects",
+                  dropShadow: {
+                    _obj: "dropShadow",
+                    enabled: true,
+                    opacity: { _unit: "percentUnit", _value: params.opacity || 75 },
+                    distance: { _unit: "pixelsUnit", _value: params.distance || 5 },
+                    size: { _unit: "pixelsUnit", _value: params.size || 5 }
+                  }
+                }
+              }
+            }
+          ], {});
+        }
+        log(`已应用图层样式: ${style}`);
+      }
       break;
     }
 
