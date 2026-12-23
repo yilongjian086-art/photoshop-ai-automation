@@ -12,88 +12,87 @@ The AI should output a sequence of operation steps in JSON. Prefer high-level DO
 
 ## Layer Operations
 - **Create layer**: `doc.createLayer({ name, opacity, blendMode })` or LayerKind.GROUP for groups.
-- **Import image**: Use `app.open` or place via batchPlay / `doc.placeFile` patterns. Then position with `layer.translate` / `layer.nudge`.
+- **Import image**: Use place via batchPlay or open. Then position with `layer.translate`.
 - **Transform**:
-  - `layer.scale(widthPercent, heightPercent, anchor)`
-  - `layer.rotate(angle, anchor)`
-  - `layer.translate(x, y)` or `layer.nudge`
-  - Free transform / perspective via batchPlay `_obj: "transform"`
-- **Move in stack**: `layer.move(target, ElementPlacement.PLACEBEFORE / PLACEAFTER / PLACEINSIDE)`
+  - `layer.scale(widthPercent, heightPercent)`
+  - `layer.rotate(angle)`
+  - `layer.translate(x, y)`
+- **Move in stack**: `layer.move(...)`
 - **Duplicate / Delete**: `layer.duplicate()`, `layer.delete()`
-- **Visibility / Opacity / BlendMode**: set `layer.visible`, `layer.opacity`, `layer.blendMode`
+- **Visibility / Opacity / BlendMode**: set properties directly
 - **Grouping**: `doc.createLayerGroup({ fromLayers: [...] })`
-- **Clipping mask**: set `layer.isClippingMask = true`
+- **Clipping mask**: `layer.isClippingMask = true`
 
 ## Selection Tools
-- Rectangle / Ellipse / Polygon / Freeform: `doc.selection.selectRectangle(...)`, `selectEllipse`, etc.
-- Lasso / Magic Wand / Quick Selection: primarily via batchPlay (`_obj: "set"` with selection descriptors) or recorded actions.
-- Modify selection: `selection.expand()`, `contract()`, `feather()`, `smooth()`, `inverse()`, `selectAll()`, `deselect()`.
-- Load / Save selection: `selection.load()`, `selection.save()`.
-- Use selections to create masks, fill, or apply local adjustments.
+- Rectangle / Ellipse: `doc.selection.selectRectangle(...)`, `selectEllipse`
+- Modify: expand, contract, feather, inverse, selectAll, deselect
 
 ## Masks
-- Layer mask: create via batchPlay or by applying selection then `Layer > Layer Mask > Reveal Selection`.
-- Vector mask, Filter mask properties: `layer.layerMaskDensity`, `layer.layerMaskFeather`.
-- Prefer masks over erasing for non-destructive workflow.
+- Prefer layer masks over destructive erase.
 
-## Filters (Layer methods, mostly 23.5+)
-Common useful ones for retouching/collage:
-- Blur: `applyGaussianBlur(radius)`, `applyBlur()`, `applyLensBlur(...)`
-- Sharpen: `applyUnsharpMask` (via batchPlay or later API), High Pass + blend
-- Noise: `applyAddNoise`, `applyDespeckle`, `applyDustAndScratches`
-- Artistic / Distort: `applyDiffuseGlow`, `applyGlassEffect`, `applyDisplace`
-- Others: `applyClouds`, `applyHighPass`, `applyLensFlare`, etc.
-Use these after importing materials or on selected areas.
+## Filters
+- Gaussian Blur, High Pass, etc. via layer methods or batchPlay.
 
 ## Adjustments
-- Prefer Adjustment Layers (non-destructive): Curves, Levels, Hue/Saturation, Color Balance, Brightness/Contrast, Selective Color, etc. Create via batchPlay `_obj: "make"` with adjustment descriptors or menu commands.
-- Direct pixel adjustments when needed.
-- Blend modes on adjustment layers for targeted effects.
+- Prefer Adjustment Layers (non-destructive).
 
-## Text
-- Create text layer: via `doc.createLayer(LayerKind.TEXT, { contents, fontSize, position, ... })` or batchPlay.
-- Edit via `layer.textItem` properties (font, size, color, leading, tracking, etc.).
+## Text & Typesetting (重点)
+文字排版必须精确匹配用户要求的字体、字号、对齐、间距。
+
+可用操作：
+- `addText`: 创建文字图层
+  - content, position {x, y}, fontSize, font (PostScript 名称), alignment (left/center/right), tracking, leading, color {red, green, blue}
+- `setTextStyle`: 修改已有文字图层的样式
+  - name (图层名), fontSize, font, alignment, tracking, leading, color, position
+
+对齐说明：
+- left / center / right 对应 textItem.justification
+- 多行文字注意 leading（行距）
+- tracking 用于字间距微调
+
+## Pen Tool / Paths (钢笔工具，重点)
+钢笔工具用于精确绘制路径，可用于裁剪、选区、形状。
+
+可用操作：
+- `createPath`：用钢笔创建路径
+  - points: 数组，每个点 {x, y, leftDirection?, rightDirection?}（用于贝塞尔曲线）
+  - closed: true/false
+  - name: 路径名称
+- `pathToSelection`：把当前路径转为选区
+- `strokePath`：描边路径（可指定笔刷）
+
+钢笔路径通常通过 batchPlay 创建。点坐标使用文档像素坐标。
 
 ## Color & Painting
-- Set foreground/background: `app.foregroundColor`, `app.backgroundColor`.
-- Fill selection or layer: batchPlay fill or `layer` methods.
-- Brush / Clone / Healing: hard to fully automate; prefer selection + fill / content-aware fill via batchPlay when possible. For complex retouching, AI can create selections and apply fills/masks.
+- Set foreground/background colors.
+- Fill selection.
 
 ## Document Operations
-- Resize: `doc.resizeImage(...)` or imageSize via batchPlay.
-- Crop: `doc.crop(...)`.
-- Canvas size, resolution, color mode (`doc.changeMode`).
-- Save: `doc.saveAs.psd / jpg / png`.
+- Resize, crop, canvas size, save.
 
 ## Other Useful Features
-- Smart Objects: convert layer to smart object for non-destructive filters/transforms.
-- Layer Styles (drop shadow, stroke, outer glow): via batchPlay layer effects.
-- Paths: for precise vector shapes or as selections.
-- History: navigate with `doc.activeHistoryState` for undo-like control.
-- Actions: play existing actions from Actions panel if user has recorded useful ones (`app.actionTree`).
+- Smart Objects
+- Layer Styles (drop shadow, stroke, etc.)
+- History for undo-like control
 
 ## Recommended Workflow for AI
-1. Analyze task + available materials/references.
-2. Plan high-level steps (import materials as layers, arrange, mask, adjust, add text).
-3. Output JSON array of atomic operations that the plugin can execute.
-4. Prefer sequences that are reversible (history, masks, adjustment layers).
-5. For complex tools not fully in DOM (brush painting, certain generative fill, content-aware), use batchPlay equivalents or approximate with selections + fills.
+1. Analyze task + materials.
+2. Plan steps including precise text layout and pen paths when needed.
+3. Output JSON steps.
+4. Prefer reversible operations.
 
-## Operation JSON Schema (recommended)
+## Operation JSON Schema
 ```json
 {
   "steps": [
-    { "action": "importImage", "path": "full/path.png", "name": "Product" },
-    { "action": "setLayerProperty", "name": "Product", "property": "opacity", "value": 90 },
-    { "action": "transform", "name": "Product", "scale": 80, "rotate": 0, "translate": {"x": 100, "y": 200} },
-    { "action": "createSelection", "type": "rectangle", "bounds": [100, 100, 400, 400] },
-    { "action": "applyFilter", "name": "Product", "filter": "gaussianBlur", "params": {"radius": 2} },
-    { "action": "addText", "content": "Sale", "position": {"x": 500, "y": 100}, "fontSize": 48 },
+    { "action": "importImage", "path": "...", "name": "Product" },
+    { "action": "addText", "content": "标题", "position": {"x": 540, "y": 80}, "fontSize": 64, "font": "Arial-BoldMT", "alignment": "center", "color": {"red": 255, "green": 255, "blue": 255} },
+    { "action": "setTextStyle", "name": "标题", "fontSize": 72, "alignment": "center", "tracking": 20 },
+    { "action": "createPath", "name": "Shape1", "closed": true, "points": [{"x": 100, "y": 100}, {"x": 300, "y": 100}, {"x": 300, "y": 300}, {"x": 100, "y": 300}] },
+    { "action": "pathToSelection" },
     { "action": "batchPlay", "descriptor": { "_obj": "..." } }
   ]
 }
 ```
 
-The plugin will implement handlers for common `action` types and fall back to generic `batchPlay` for advanced needs.
-
-This knowledge should be injected into the LLM system prompt so it knows which tools to call and how to structure operations.
+When the user asks for specific fonts, sizes, alignment, or pen-drawn shapes, always use the corresponding detailed actions above.
