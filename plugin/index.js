@@ -188,13 +188,6 @@ async function executePlan(plan) {
   }
 
   await core.executeAsModal(async () => {
-    let doc = app.activeDocument;
-    if (!doc) {
-      await app.documents.add({ width: 1080, height: 1350, resolution: 72, mode: "RGBColorMode" });
-      doc = app.activeDocument;
-      log("已创建新文档");
-    }
-
     const total = plan.steps.length;
     for (let i = 0; i < total; i++) {
       if (!isRunning) {
@@ -204,7 +197,7 @@ async function executePlan(plan) {
       const step = plan.steps[i];
       log(`步骤 ${i + 1}/${total}: ${step.action}`);
       try {
-        await executeStep(step, doc);
+        await executeStep(step);
       } catch (err) {
         log(`步骤失败: ${step.action} - ${err.message}`);
       }
@@ -310,10 +303,94 @@ async function createPath(step) {
   log(`已创建路径: ${step.name || "Work Path"}`);
 }
 
-async function executeStep(step, doc) {
-  const findLayer = (name) => doc.layers.find(l => l.name === name);
+async function executeStep(step) {
+  const doc = app.activeDocument;
+  const findLayer = (name) => doc ? doc.layers.find(l => l.name === name) : null;
 
   switch (step.action) {
+    case "createDocument":
+      await app.documents.add({
+        width: step.width || 1080,
+        height: step.height || 1350,
+        resolution: step.resolution || 72,
+        mode: "RGBColorMode",
+        name: step.name || "Untitled"
+      });
+      log(`已创建文档: ${step.name || "Untitled"} (${step.width}x${step.height})`);
+      break;
+
+    case "createArtboard":
+      await action.batchPlay([
+        {
+          _obj: "make",
+          _target: [{ _ref: "artboardSection" }],
+          using: {
+            _obj: "artboardSection",
+            name: step.name || "Artboard",
+            artboardRect: {
+              _obj: "rectangle",
+              top: step.y || 0,
+              left: step.x || 0,
+              bottom: (step.y || 0) + (step.height || 800),
+              right: (step.x || 0) + (step.width || 800)
+            }
+          }
+        }
+      ], {});
+      log(`已创建画板: ${step.name} (${step.width}x${step.height})`);
+      break;
+
+    case "resizeArtboard":
+      await action.batchPlay([
+        {
+          _obj: "set",
+          _target: [{ _ref: "artboardSection", _name: step.name }],
+          to: {
+            _obj: "artboardSection",
+            artboardRect: {
+              _obj: "rectangle",
+              top: 0,
+              left: 0,
+              bottom: step.height || 800,
+              right: step.width || 800
+            }
+          }
+        }
+      ], {});
+      log(`已调整画板尺寸: ${step.name}`);
+      break;
+
+    case "renameArtboard":
+      await action.batchPlay([
+        {
+          _obj: "set",
+          _target: [{ _ref: "artboardSection", _name: step.oldName }],
+          to: { _obj: "artboardSection", name: step.newName }
+        }
+      ], {});
+      log(`已重命名画板: ${step.oldName} → ${step.newName}`);
+      break;
+
+    case "selectArtboard":
+      await action.batchPlay([
+        {
+          _obj: "select",
+          _target: [{ _ref: "artboardSection", _name: step.name }]
+        }
+      ], {});
+      log(`已选择画板: ${step.name}`);
+      break;
+
+    case "deleteArtboard":
+      await action.batchPlay([
+        {
+          _obj: "delete",
+          _target: [{ _ref: "artboardSection", _name: step.name }]
+        }
+      ], {});
+      log(`已删除画板: ${step.name}`);
+      break;
+
     case "importImage":
       if (step.path) await placeImage(step.path, step.name);
       break;
@@ -396,7 +473,7 @@ async function executeStep(step, doc) {
     }
 
     case "createSelection":
-      if (step.type === "rectangle" && step.bounds) {
+      if (step.type === "rectangle" && step.bounds && doc) {
         const [l, t, r, b] = step.bounds;
         await doc.selection.selectRectangle({ left: l, top: t, right: r, bottom: b });
       }
@@ -428,6 +505,7 @@ async function executeStep(step, doc) {
     }
 
     case "addText": {
+      if (!doc) break;
       const textLayer = await doc.createLayer({
         name: (step.content || "Text").slice(0, 20),
         kind: constants.LayerKind.TEXT
@@ -469,6 +547,13 @@ async function executeStep(step, doc) {
         }
       ], {});
       log("已描边路径");
+      break;
+
+    case "saveDocument":
+      if (doc && step.path) {
+        await doc.saveAs.psd(step.path);
+        log(`已保存: ${step.path}`);
+      }
       break;
 
     case "batchPlay":
